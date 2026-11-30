@@ -37,6 +37,7 @@ class CallCenterIcons
         'calendar' => '<rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
         'rapports' => '<path d="M4 20.5h16"/><path d="M7 16.5v-5M12 16.5V7.5M17 16.5v-8"/>',
         'download' => '<path d="M12 4v11M7.5 10.5L12 15l4.5-4.5"/><path d="M5 19.5h14"/>',
+        'historique' => '<path d="M4 12a8 8 0 1 0 2.4-5.7L4 8.5"/><path d="M4 4v4.5h4.5M12 8v4.2l2.8 1.8"/>',
         'empty' => '<rect x="3.5" y="5" width="17" height="14" rx="3"/><path d="M3.5 13h5l1.5 2.5h4l1.5-2.5h5"/>',
     ];
 

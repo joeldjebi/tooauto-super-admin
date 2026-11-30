@@ -431,4 +431,7 @@
     @if(!empty($articleEtablissementId))
         @include('call-centers.partials.article-modal')
     @endif
+    @if(!empty($editForm))
+        @include('call-centers.partials.edit-modal')
+    @endif
 @endsection

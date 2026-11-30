@@ -21,6 +21,7 @@ use App\Http\Controllers\CallCenterMySpaceController;
 use App\Http\Controllers\CallCenterProfileController;
 use App\Http\Controllers\CallCenterReportController;
 use App\Http\Controllers\CallCenterContentController;
+use App\Http\Controllers\CallCenterHistoryController;
 use App\Http\Controllers\CallCenterSpaceController;
 use App\Http\Controllers\NotificationCampaignController;
 use App\Http\Controllers\ReductionCardController;
@@ -427,6 +428,7 @@ Route::prefix('call-center')->middleware(['compact.html', 'call-center.fr'])->gr
         Route::get('/dashboard', [CallCenterSpaceController::class, 'dashboard'])->name('call-center.dashboard');
         Route::get('/alertes', [CallCenterSpaceController::class, 'alerts'])->name('call-center.alertes');
         Route::get('/appels', [CallCenterInteractionController::class, 'index'])->name('call-center.interactions.index');
+        Route::get('/historique-modifications', [CallCenterHistoryController::class, 'index'])->name('call-center.historique');
         Route::get('/profil', [CallCenterProfileController::class, 'edit'])->name('call-center.profil');
         Route::put('/profil', [CallCenterProfileController::class, 'update'])->name('call-center.profil.update');
         Route::put('/profil/mot-de-passe', [CallCenterProfileController::class, 'updatePassword'])->name('call-center.profil.password');
@@ -457,8 +459,10 @@ Route::prefix('call-center')->middleware(['compact.html', 'call-center.fr'])->gr
         Route::get('/annonces', [CallCenterSpaceController::class, 'annonces'])->name('call-center.annonces');
         Route::get('/annonce-concessionnaires', [CallCenterSpaceController::class, 'annonceConcessionnaires'])->name('call-center.annonce-concessionnaires');
         Route::get('/annonce-etablissements', [CallCenterSpaceController::class, 'annonceEtablissements'])->name('call-center.annonce-etablissements');
+        Route::put('/annonces/{annonce}', [CallCenterContentController::class, 'updateAnnonce'])->whereNumber('annonce')->name('call-center.annonces.update');
         Route::post('/annonces/{annonce}/statut', [CallCenterContentController::class, 'toggleAnnonce'])->whereNumber('annonce')->name('call-center.annonces.statut');
         Route::delete('/annonces/{annonce}', [CallCenterContentController::class, 'destroyAnnonce'])->whereNumber('annonce')->name('call-center.annonces.destroy');
+        Route::put('/annonce-concessionnaires/{annonce}', [CallCenterContentController::class, 'updateAnnonceConcessionnaire'])->whereNumber('annonce')->name('call-center.annonce-concessionnaires.update');
         Route::post('/annonce-concessionnaires/{annonce}/statut', [CallCenterContentController::class, 'toggleAnnonceConcessionnaire'])->whereNumber('annonce')->name('call-center.annonce-concessionnaires.statut');
         Route::delete('/annonce-concessionnaires/{annonce}', [CallCenterContentController::class, 'destroyAnnonceConcessionnaire'])->whereNumber('annonce')->name('call-center.annonce-concessionnaires.destroy');
         Route::post('/annonce-etablissements/{lien}/visibilite', [CallCenterContentController::class, 'toggleAnnonceEtablissement'])->whereNumber('lien')->name('call-center.annonce-etablissements.visibilite');

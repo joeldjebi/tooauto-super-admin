@@ -1538,6 +1538,7 @@
             ['key' => 'call-center-mes-rappels', 'label' => 'Mes rappels', 'route' => route('call-center.mes-rappels'), 'icon' => 'calendar', 'tone' => 'orange'],
             ['key' => 'call-center-mon-activite', 'label' => 'Mon activité', 'route' => route('call-center.mon-activite'), 'icon' => 'rapports', 'tone' => 'blue'],
             ['key' => 'call-center-appels', 'label' => 'Journal des appels', 'route' => route('call-center.interactions.index'), 'icon' => 'phone', 'tone' => 'green'],
+            ['key' => 'call-center-historique', 'label' => 'Historique modifs', 'route' => route('call-center.historique'), 'icon' => 'historique', 'tone' => 'gray'],
             ['key' => 'call-center-alertes', 'label' => 'Alertes', 'route' => route('call-center.alertes'), 'icon' => 'alertes', 'tone' => 'red'],
             ['key' => 'call-center-users', 'label' => 'Usagers', 'route' => route('call-center.users'), 'icon' => 'users', 'tone' => 'blue'],
             ['key' => 'call-center-professionnels', 'label' => 'Professionnels', 'route' => route('call-center.professionnels'), 'icon' => 'professionnels', 'tone' => 'indigo'],

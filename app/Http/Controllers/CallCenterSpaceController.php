@@ -1104,11 +1104,14 @@ class CallCenterSpaceController extends Controller
             $query->where('annonces.marque_id', $request->input('marque_id'));
         }
 
-        return $this->renderList(
+        $editColumns = $this->existingColumns('annonces', ['libelle', 'description', 'marque_id', 'type_de_piece_id', 'modele', 'mobile', 'is_whatsapp', 'image']);
+
+        $response = $this->renderList(
             $request,
             'Annonces',
             'call-center-annonces',
             $query->select([
+                ...array_map(fn ($column) => "annonces.{$column} as e_{$column}", $editColumns),
                 'annonces.id as row_id',
                 DB::raw("TRIM(CONCAT(COALESCE(users.prenoms, ''), ' ', COALESCE(users.nom, ''))) as utilisateur"),
                 'marques.libelle as marque',
@@ -1140,8 +1143,11 @@ class CallCenterSpaceController extends Controller
                     'options' => $this->tableOptions('marques', 'id', 'libelle'),
                 ],
                 $this->statusFilter($request->input('statut')),
-            ]
+            ],
+            fn ($row) => $this->withEditPayload($row, $editColumns, route('call-center.annonces.update', $row->row_id))
         );
+
+        return $response->with('editForm', $this->editForm("Modifier l'annonce", url('call-center/annonces'), $editColumns));
     }
 
     public function annonceConcessionnaires(Request $request)
@@ -1205,7 +1211,12 @@ class CallCenterSpaceController extends Controller
             $query->where('annonce_concessionnaires.concessionaire_id', $request->input('concessionaire_id'));
         }
 
-        return $this->renderList(
+        $editColumns = $this->existingColumns('annonce_concessionnaires', ['type_de_demande_id', 'type_de_vehicule_id', 'type_de_piece_id', 'marque_id', 'modele']);
+        foreach ($editColumns as $column) {
+            $selects[] = "annonce_concessionnaires.{$column} as e_{$column}";
+        }
+
+        $response = $this->renderList(
             $request,
             'Annonces concessionnaires',
             'call-center-annonce-concessionnaires',
@@ -1234,8 +1245,11 @@ class CallCenterSpaceController extends Controller
                     'options' => $this->tableOptions('concessionnaires', 'id', 'name'),
                 ],
                 $this->statusFilter($request->input('statut')),
-            ]
+            ],
+            fn ($row) => $this->withEditPayload($row, $editColumns, route('call-center.annonce-concessionnaires.update', $row->row_id))
         );
+
+        return $response->with('editForm', $this->editForm("Modifier l'annonce concessionnaire", url('call-center/annonce-concessionnaires'), $editColumns));
     }
 
     public function annonceEtablissements(Request $request)
@@ -1267,6 +1281,7 @@ class CallCenterSpaceController extends Controller
             'call-center-annonce-etablissements',
             $query->select([
                 'annonce_etablissements.id as row_id',
+                'annonce_etablissements.annonce_id',
                 DB::raw("TRIM(CONCAT(COALESCE(users.prenoms, ''), ' ', COALESCE(users.nom, ''))) as utilisateur"),
                 'marques.libelle as marque',
                 'etablissements.name as etablissement',
@@ -1592,6 +1607,81 @@ class CallCenterSpaceController extends Controller
             'backLabel' => 'Retour aux établissements',
             'articleEtablissementId' => $etablissement,
         ]);
+    }
+
+    /** Champs de la fenetre de modification (libelles et listes de choix), limites aux colonnes existantes. */
+    private function editForm(string $title, string $actionBase, array $columns): array
+    {
+        $definitions = [
+            'libelle' => ['label' => 'Libellé', 'type' => 'text', 'required' => true],
+            'description' => ['label' => 'Description', 'type' => 'textarea'],
+            'type_de_demande_id' => ['label' => 'Type de demande', 'type' => 'select', 'options' => fn () => $this->tableOptions('type_de_demandes', 'id', 'libelle')],
+            'type_de_vehicule_id' => ['label' => 'Type de véhicule', 'type' => 'select', 'options' => fn () => $this->tableOptions('type_de_vehicules', 'id', 'libelle')],
+            'marque_id' => ['label' => 'Marque', 'type' => 'select', 'options' => fn () => $this->tableOptions('marques', 'id', 'libelle')],
+            'type_de_piece_id' => ['label' => 'Type de pièce', 'type' => 'select', 'options' => fn () => $this->tableOptions('type_de_pieces', 'id', 'libelle')],
+            'modele' => ['label' => 'Modèle', 'type' => 'text'],
+            'mobile' => ['label' => 'Mobile', 'type' => 'text'],
+            'is_whatsapp' => ['label' => 'Joignable sur WhatsApp', 'type' => 'checkbox'],
+            'image' => ['label' => 'Image', 'type' => 'image'],
+        ];
+
+        $fields = [];
+        foreach ($columns as $column) {
+            $field = $definitions[$column] ?? null;
+            if ($field === null) {
+                continue;
+            }
+            if (isset($field['options'])) {
+                $field['options'] = ($field['options'])();
+            }
+            $fields[] = ['name' => $column] + $field;
+        }
+
+        return ['title' => $title, 'action_base' => $actionBase, 'fields' => $fields];
+    }
+
+    /** Deplace les colonnes "e_*" selectionnees pour l'edition dans un payload pour le bouton Modifier. */
+    private function withEditPayload(object $row, array $columns, string $action): object
+    {
+        $values = [];
+        foreach ($columns as $column) {
+            $values[$column] = $row->{"e_{$column}"} ?? null;
+            unset($row->{"e_{$column}"});
+        }
+
+        $imageUrl = array_key_exists('image', $values) ? $this->mediaUrl($values['image']) : null;
+        unset($values['image']);
+
+        $row->edit_payload = ['action' => $action, 'values' => $values, 'image_url' => $imageUrl];
+
+        return $row;
+    }
+
+    private function existingColumns(string $table, array $columns): array
+    {
+        return array_values(array_filter($columns, fn ($column) => $this->hasColumn($table, $column)));
+    }
+
+    /** Chemin Wasabi signe ou URL telle quelle ; null pour un ancien nom de fichier seul. */
+    private function mediaUrl(?string $path): ?string
+    {
+        if (empty($path)) {
+            return null;
+        }
+
+        if (filter_var($path, FILTER_VALIDATE_URL)) {
+            return $path;
+        }
+
+        if (! str_contains($path, '/')) {
+            return null;
+        }
+
+        try {
+            return $this->wasabiService->temporaryUrl($path);
+        } catch (\Throwable $exception) {
+            return null;
+        }
     }
 
     /**
