@@ -1,6 +1,11 @@
 @extends('call-centers.layout')
 
 @section('content')
+    <style>
+        .cc-manage { display: flex; flex-wrap: wrap; gap: 6px; }
+        .cc-manage form { margin: 0; }
+        .cc-article-thumb { border-radius: 8px; display: block; height: 56px; object-fit: cover; width: 56px; }
+    </style>
     @php
         $dateFilterNames = ['date_from', 'date_to'];
         $dateFilters = collect($filters ?? [])->whereIn('name', $dateFilterNames)->keyBy('name');
@@ -83,6 +88,9 @@
                         @include('call-centers.partials.icon', ['name' => 'back'])
                         {{ $backLabel ?? 'Retour' }}
                     </a>
+                @endif
+                @if(!empty($articleEtablissementId))
+                    <button type="button" class="btn btn-primary btn-sm" data-cc-article-new>+ Ajouter un article</button>
                 @endif
                 <span class="cc-count">{{ number_format($items->total(), 0, ',', ' ') }} element(s)</span>
                 @if(!empty($perPageOptions) && $items->total() > min($perPageOptions))
@@ -237,7 +245,15 @@
                                         }
                                     @endphp
                                     <td class="{{ $key === 'actions' ? 'cc-table-actions' : '' }} {{ in_array($key, ['echeance', 'date_fin', 'mobile'], true) ? 'cc-td-full' : '' }}" data-label="{{ $key === 'date_creation' ? 'Date' : ($columns[$key] ?? '') }}">
-                                        @if ($key === 'echeance')
+                                        @if ($key === 'gestion')
+                                            @include('call-centers.partials.manage-actions')
+                                        @elseif ($key === 'image' && property_exists($item, 'image_url'))
+                                            @if($item->image_url)
+                                                <img src="{{ $item->image_url }}" alt="{{ $item->libelle ?? '' }}" class="cc-article-thumb" loading="lazy">
+                                            @else
+                                                <span class="cc-muted">&mdash;</span>
+                                            @endif
+                                        @elseif ($key === 'echeance')
                                             @if($dueDays === null)
                                                 <span class="cc-muted">&mdash;</span>
                                             @else
@@ -411,4 +427,8 @@
             </div>
         @endif
     </div>
+
+    @if(!empty($articleEtablissementId))
+        @include('call-centers.partials.article-modal')
+    @endif
 @endsection

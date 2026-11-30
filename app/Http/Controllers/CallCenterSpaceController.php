@@ -1109,6 +1109,7 @@ class CallCenterSpaceController extends Controller
             'Annonces',
             'call-center-annonces',
             $query->select([
+                'annonces.id as row_id',
                 DB::raw("TRIM(CONCAT(COALESCE(users.prenoms, ''), ' ', COALESCE(users.nom, ''))) as utilisateur"),
                 'marques.libelle as marque',
                 'type_de_pieces.libelle as type_piece',
@@ -1121,6 +1122,7 @@ class CallCenterSpaceController extends Controller
                 'type_piece' => 'Type de pièce',
                 'statut' => 'Statut',
                 'date_creation' => 'Date de création',
+                'gestion' => 'Gérer',
             ],
             [
                 [
@@ -1151,6 +1153,7 @@ class CallCenterSpaceController extends Controller
             ->leftJoin('type_de_demandes', 'type_de_demandes.id', '=', 'annonce_concessionnaires.type_de_demande_id')
             ->leftJoin('type_de_vehicules', 'type_de_vehicules.id', '=', 'annonce_concessionnaires.type_de_vehicule_id');
         $selects = [
+            'annonce_concessionnaires.id as row_id',
             DB::raw("TRIM(CONCAT(COALESCE(users.prenoms, ''), ' ', COALESCE(users.nom, ''))) as utilisateur"),
             'concessionnaires.name as concessionnaire',
             'marques.libelle as marque',
@@ -1188,6 +1191,8 @@ class CallCenterSpaceController extends Controller
             $columns['type_piece'] = 'Type de pièce';
             $searchColumns[] = 'type_de_pieces.libelle';
         }
+
+        $columns['gestion'] = 'Gérer';
 
         $this->applySearch($query, $request->string('search')->toString(), $searchColumns);
         $this->applyStatusFilter($query, 'annonce_concessionnaires', $request->input('statut'));
@@ -1261,6 +1266,7 @@ class CallCenterSpaceController extends Controller
             'Annonces établissements',
             'call-center-annonce-etablissements',
             $query->select([
+                'annonce_etablissements.id as row_id',
                 DB::raw("TRIM(CONCAT(COALESCE(users.prenoms, ''), ' ', COALESCE(users.nom, ''))) as utilisateur"),
                 'marques.libelle as marque',
                 'etablissements.name as etablissement',
@@ -1273,6 +1279,7 @@ class CallCenterSpaceController extends Controller
                 'etablissement' => 'Établissement',
                 'is_visible' => 'Visible',
                 'date_creation' => 'Date de création',
+                'gestion' => 'Gérer',
             ],
             [
                 [
@@ -1541,25 +1548,29 @@ class CallCenterSpaceController extends Controller
             $this->hasColumn('etablissements', 'name') ? 'etablissements.name' : null,
         ]));
 
-        return $this->renderChildList(
+        $etablissementRow = DB::table('etablissements')->where('id', $etablissement)->first(['id', 'name']);
+        abort_unless($etablissementRow !== null, 404);
+
+        $response = $this->renderList(
             $request,
-            'Articles de l\'établissement',
+            'Articles · ' . ($etablissementRow->name ?: 'Établissement #' . $etablissement),
             'call-center-etablissements',
             $query->select(array_filter([
                 'articles.id as row_id',
+                $this->hasColumn('articles', 'image') ? 'articles.image' : null,
                 $this->hasColumn('articles', 'libelle') ? 'articles.libelle' : null,
                 $this->hasColumn('articles', 'description') ? 'articles.description' : null,
                 $this->hasColumn('articles', 'amount') ? 'articles.amount' : null,
-                $this->hasColumn('articles', 'image') ? 'articles.image' : null,
                 $this->hasColumn('articles', 'created_at') ? 'articles.created_at as date_creation' : null,
             ])),
-            array_filter([
+            [
+                'image' => 'Image',
                 'libelle' => 'Libellé',
                 'description' => 'Description',
                 'amount' => 'Montant',
-                'image' => 'Image',
                 'date_creation' => 'Date de création',
-            ]),
+                'gestion' => 'Gérer',
+            ],
             [
                 [
                     'name' => 'search',
@@ -1569,9 +1580,45 @@ class CallCenterSpaceController extends Controller
                     'value' => $request->input('search', ''),
                 ],
             ],
-            route('call-center.etablissements'),
-            'Retour aux établissements'
+            function ($row) {
+                $row->image_url = $this->articleImageUrl($row->image ?? null);
+
+                return $row;
+            }
         );
+
+        return $response->with([
+            'backUrl' => route('call-center.etablissements'),
+            'backLabel' => 'Retour aux établissements',
+            'articleEtablissementId' => $etablissement,
+        ]);
+    }
+
+    /**
+     * Meme logique que l'espace etablissement : chemin Wasabi signe, URL telle quelle,
+     * ancien nom de fichier seul servi par l'application etablissement.
+     */
+    private function articleImageUrl(?string $path): ?string
+    {
+        if (empty($path)) {
+            return null;
+        }
+
+        if (filter_var($path, FILTER_VALIDATE_URL)) {
+            return $path;
+        }
+
+        if (str_contains($path, '/')) {
+            try {
+                return $this->wasabiService->temporaryUrl($path);
+            } catch (\Throwable $exception) {
+                return null;
+            }
+        }
+
+        $base = rtrim((string) config('app.url_etablissement_pro'), '/');
+
+        return $base !== '' ? $base . '/articles/image/' . rawurlencode($path) : null;
     }
 
     public function etablissementPromotions(Request $request, int $etablissement)
@@ -1791,6 +1838,7 @@ class CallCenterSpaceController extends Controller
             $columns = array_filter(
                 $columns,
                 fn ($label, $key) => $key === 'suivi_appel'
+                    || $key === 'gestion'
                     || ($key === 'actions' && $hasCallActions)
                     || property_exists($firstItem, $key),
                 ARRAY_FILTER_USE_BOTH
