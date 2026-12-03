@@ -90,6 +90,13 @@
                                         <td>
                                             <strong>{{ $card->name }}</strong><br>
                                             <small>{{ \Illuminate\Support\Str::limit($card->description, 80) }}</small>
+                                            @if(!empty($card->avantages))
+                                                <ul class="small text-muted pl-3 mb-0 mt-1">
+                                                    @foreach($card->avantages as $avantage)
+                                                        <li>{{ $avantage }}</li>
+                                                    @endforeach
+                                                </ul>
+                                            @endif
                                         </td>
                                         <td>{{ optional($card->forfaitUsager)->libelle ?? '-' }}</td>
                                         <td>{{ $discountLabel($card) }}</td>

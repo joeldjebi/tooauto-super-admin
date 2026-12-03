@@ -1,5 +1,9 @@
 @php
     $selectedType = old('discount_type', optional($card)->discount_type ?? 'percentage');
+    $avantages = array_values((array) old('avantages', optional($card)->avantages ?? []));
+    if ($avantages === []) {
+        $avantages = [''];
+    }
 @endphp
 
 <div class="row">
@@ -44,6 +48,23 @@
         </div>
     </div>
     <div class="col-md-12">
+        <div class="form-group" data-avantages>
+            <label>Avantages de la carte</label>
+            <div data-avantages-list>
+                @foreach($avantages as $avantage)
+                    <div class="input-group mb-2" data-avantage-row>
+                        <input type="text" name="avantages[]" class="form-control" maxlength="255" value="{{ $avantage }}" placeholder="Ex. : -10 % sur le lavage complet">
+                        <div class="input-group-append">
+                            <button type="button" class="btn btn-outline-danger" data-avantage-remove title="Retirer cet avantage">&times;</button>
+                        </div>
+                    </div>
+                @endforeach
+            </div>
+            <button type="button" class="btn btn-sm btn-outline-primary" data-avantage-add>+ Ajouter un avantage</button>
+            <small class="form-text text-muted">Un avantage par ligne. Les lignes vides sont ignorées.</small>
+        </div>
+    </div>
+    <div class="col-md-12">
         <div class="form-group">
             <label class="checkbox checkbox-primary">
                 <input type="checkbox" name="statut" value="1" {{ (int) old('statut', optional($card)->statut ?? 1) === 1 ? 'checked' : '' }}>
@@ -53,3 +74,30 @@
         </div>
     </div>
 </div>
+
+@once
+    <script>
+        // Avantages : ajout / retrait de lignes (partage par les fenetres de creation et de modification).
+        document.addEventListener('click', function (event) {
+            var add = event.target.closest('[data-avantage-add]');
+            if (add) {
+                var list = add.closest('[data-avantages]').querySelector('[data-avantages-list]');
+                var row = list.querySelector('[data-avantage-row]').cloneNode(true);
+                row.querySelector('input').value = '';
+                list.appendChild(row);
+                row.querySelector('input').focus();
+                return;
+            }
+
+            var remove = event.target.closest('[data-avantage-remove]');
+            if (remove) {
+                var current = remove.closest('[data-avantage-row]');
+                if (current.parentNode.querySelectorAll('[data-avantage-row]').length > 1) {
+                    current.remove();
+                } else {
+                    current.querySelector('input').value = '';
+                }
+            }
+        });
+    </script>
+@endonce

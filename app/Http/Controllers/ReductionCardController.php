@@ -192,6 +192,7 @@ class ReductionCardController extends Controller
                 'discount_type' => $validated['discount_type'],
                 'discount_value' => $validated['discount_value'],
                 'description' => $validated['description'] ?? null,
+                ...$this->avantagesPayload($validated),
                 'statut' => $request->boolean('statut', true) ? 1 : 0,
                 'created_by' => Auth::id(),
             ]);
@@ -225,6 +226,7 @@ class ReductionCardController extends Controller
                 'discount_type' => $validated['discount_type'],
                 'discount_value' => $validated['discount_value'],
                 'description' => $validated['description'] ?? null,
+                ...$this->avantagesPayload($validated),
                 'statut' => $request->boolean('statut') ? 1 : 0,
             ]);
 
@@ -296,7 +298,31 @@ class ReductionCardController extends Controller
                 Rule::when($request->input('discount_type') === 'percentage', ['max:100']),
             ],
             'description' => 'nullable|string',
+            'avantages' => 'nullable|array|max:30',
+            'avantages.*' => 'nullable|string|max:255',
             'statut' => 'nullable|boolean',
+        ], [
+            'avantages.max' => 'Une carte peut avoir au maximum 30 avantages.',
+            'avantages.*.max' => 'Un avantage ne doit pas dépasser 255 caractères.',
         ]);
+    }
+
+    /**
+     * Avantages saisis (lignes vides retirées). Ignores tant que la colonne n'existe pas en base.
+     */
+    private function avantagesPayload(array $validated): array
+    {
+        if (!Schema::hasColumn('reduction_cards', 'avantages')) {
+            return [];
+        }
+
+        $avantages = collect($validated['avantages'] ?? [])
+            ->map(fn ($avantage) => trim(html_entity_decode((string) $avantage)))
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+
+        return ['avantages' => $avantages ?: null];
     }
 }

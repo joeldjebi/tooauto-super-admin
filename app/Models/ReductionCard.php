@@ -15,6 +15,7 @@ class ReductionCard extends Model
         'discount_type',
         'discount_value',
         'description',
+        'avantages',
         'statut',
         'created_by',
     ];
@@ -22,6 +23,7 @@ class ReductionCard extends Model
     protected $casts = [
         'discount_value' => 'decimal:2',
         'statut' => 'integer',
+        'avantages' => 'array',
     ];
 
     public function forfaitUsager()
