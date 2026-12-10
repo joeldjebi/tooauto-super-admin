@@ -4,6 +4,10 @@
     <style>
         .cc-manage { display: flex; flex-wrap: wrap; gap: 6px; }
         .cc-manage form { margin: 0; }
+        .cc-doc-files { align-items: center; display: flex; flex-wrap: wrap; gap: 6px; min-width: 200px; }
+        .cc-doc-files img { border-radius: 6px; display: block; height: 44px; object-fit: cover; width: 44px; }
+        .cc-doc-file { align-items: center; background: var(--cc-fill); border-radius: 6px; display: inline-flex; font-size: 12px; gap: 4px; height: 44px; padding: 0 8px; }
+        .cc-doc-file .cc-icon { height: 16px; width: 16px; }
         .cc-article-thumb { border-radius: 8px; display: block; height: 56px; object-fit: cover; width: 56px; }
     </style>
     @php
@@ -83,6 +87,13 @@
                 <p class="cc-card-subtitle">Filtrez et consultez les données disponibles.</p>
             </div>
             <div class="cc-header-actions">
+                @if(!empty($listTabs))
+                    <div class="btn-group" role="group" aria-label="Vue de la liste">
+                        @foreach($listTabs as $tab)
+                            <a href="{{ $tab['url'] }}" class="btn btn-sm {{ $tab['active'] ? 'btn-primary' : 'btn-outline-secondary' }}">{{ $tab['label'] }}</a>
+                        @endforeach
+                    </div>
+                @endif
                 @if(!empty($backUrl))
                     <a href="{{ $backUrl }}" class="btn btn-plain">
                         @include('call-centers.partials.icon', ['name' => 'back'])
@@ -113,6 +124,9 @@
 
         @if($standardFilters->isNotEmpty() || $dateFilters->isNotEmpty())
             <form method="GET" class="cc-filter-panel">
+                @foreach(($persistQuery ?? []) as $persistName => $persistValue)
+                    <input type="hidden" name="{{ $persistName }}" value="{{ $persistValue }}">
+                @endforeach
                 @if(request()->filled('per_page'))
                     <input type="hidden" name="per_page" value="{{ request('per_page') }}">
                 @endif
@@ -124,7 +138,7 @@
                         @endif
                     </span>
                     @if($hasActiveFilters)
-                        <a href="{{ url()->current() }}">Tout effacer</a>
+                        <a href="{{ url()->current() . (!empty($persistQuery) ? '?' . http_build_query($persistQuery) : '') }}">Tout effacer</a>
                     @endif
                 </div>
 
@@ -245,7 +259,27 @@
                                         }
                                     @endphp
                                     <td class="{{ $key === 'actions' ? 'cc-table-actions' : '' }} {{ in_array($key, ['echeance', 'date_fin', 'mobile'], true) ? 'cc-td-full' : '' }}" data-label="{{ $key === 'date_creation' ? 'Date' : ($columns[$key] ?? '') }}">
-                                        @if ($key === 'gestion')
+                                        @if ($key === 'documents')
+                                            @php $docFiles = collect($item->documents ?? []); @endphp
+                                            @if($docFiles->isEmpty())
+                                                <span class="cc-muted">&mdash;</span>
+                                            @else
+                                                <div class="cc-doc-files">
+                                                    @foreach($docFiles->take(6) as $file)
+                                                        <a href="{{ $file['url'] }}" target="_blank" rel="noopener" title="{{ $file['type'] }}">
+                                                            @if($file['is_image'])
+                                                                <img src="{{ $file['url'] }}" alt="{{ $file['type'] }}" loading="lazy">
+                                                            @else
+                                                                <span class="cc-doc-file">@include('call-centers.partials.icon', ['name' => 'file']){{ \Illuminate\Support\Str::limit($file['type'], 14) }}</span>
+                                                            @endif
+                                                        </a>
+                                                    @endforeach
+                                                    @if($docFiles->count() > 6)
+                                                        <span class="cc-muted">+{{ $docFiles->count() - 6 }}</span>
+                                                    @endif
+                                                </div>
+                                            @endif
+                                        @elseif ($key === 'gestion')
                                             @include('call-centers.partials.manage-actions')
                                         @elseif ($key === 'image' && property_exists($item, 'image_url'))
                                             @if($item->image_url)
@@ -390,6 +424,31 @@
                                                             </div>
                                                         @else
                                                             <div class="alert alert-danger mt-3 mb-0 py-2">Migration requise.</div>
+                                                        @endif
+
+                                                        @if(($menu ?? '') === 'call-center-users' && property_exists($item, 'archive_le'))
+                                                            @php $contacte = $dejaAppele || !empty($item->last_call); @endphp
+                                                            <div class="cc-call-panel">
+                                                                <div class="cc-call-panel-head">
+                                                                    <span class="cc-menu-label mb-0">Archivage</span>
+                                                                    @if($item->archive_le)
+                                                                        <span class="badge badge-light"><span class="cc-dot"></span>Archivé le {{ \Carbon\Carbon::parse($item->archive_le)->format('d/m/Y') }}</span>
+                                                                    @endif
+                                                                </div>
+                                                                @if($item->archive_le)
+                                                                    <form action="{{ route('call-center.users.unarchive', $entityId) }}" method="POST" class="mb-0">
+                                                                        @csrf
+                                                                        <button type="submit" class="btn btn-sm btn-outline-secondary">Désarchiver</button>
+                                                                    </form>
+                                                                @elseif($contacte)
+                                                                    <form action="{{ route('call-center.users.archive', $entityId) }}" method="POST" class="mb-0">
+                                                                        @csrf
+                                                                        <button type="submit" class="btn btn-sm btn-outline-dark">Archiver l'usager</button>
+                                                                    </form>
+                                                                @else
+                                                                    <span class="cc-muted" style="font-size: 12.5px;">Archivable une fois l'usager contacté.</span>
+                                                                @endif
+                                                            </div>
                                                         @endif
                                                     </div>
                                                 </details>

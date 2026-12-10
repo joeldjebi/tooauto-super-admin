@@ -87,6 +87,8 @@ class CallCenterMySpaceController extends Controller
 
             foreach ($rows as $row) {
                 $at = \Carbon\Carbon::parse($row->rappel_le);
+                // Badge "Jour J" : l'echeance du rappel tombe aujourd'hui.
+                $row->jour_j = $at->isToday();
                 $key = $at->lt($todayStart) ? 'en_retard' : ($at->lte($todayEnd) ? 'aujourdhui' : 'a_venir');
                 $groups[$key]->push($row);
             }

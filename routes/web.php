@@ -442,6 +442,8 @@ Route::prefix('call-center')->middleware(['compact.html', 'call-center.fr'])->gr
         Route::get('/filtres/{token}', [CallCenterSpaceController::class, 'filterOptions'])->where('token', '[a-f0-9]{32}')->name('call-center.filter-options');
         Route::get('/users', [CallCenterSpaceController::class, 'users'])->name('call-center.users');
         Route::post('/users/{user}/suivi-appel', [CallCenterSpaceController::class, 'updateUserCallFollowUp'])->name('call-center.users.suivi-appel');
+        Route::post('/users/{user}/archiver', [CallCenterContentController::class, 'archiveUser'])->whereNumber('user')->name('call-center.users.archive');
+        Route::post('/users/{user}/desarchiver', [CallCenterContentController::class, 'unarchiveUser'])->whereNumber('user')->name('call-center.users.unarchive');
         Route::get('/users/{user}/alertes', [CallCenterSpaceController::class, 'userAlerts'])->name('call-center.users.alerts');
         Route::get('/users/{user}/vehicules', [CallCenterSpaceController::class, 'userVehicules'])->name('call-center.users.vehicules');
         Route::get('/users/{user}/annonces', [CallCenterSpaceController::class, 'userAnnonces'])->name('call-center.users.annonces');

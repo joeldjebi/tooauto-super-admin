@@ -109,8 +109,60 @@ class CallCenterSpaceController extends Controller
         $this->applySearch($query, $request->string('search')->toString(), $searchColumns);
         $this->applyStatusFilter($query, 'users', $request->input('statut'));
 
+        // CCA-01 : les usagers archives (deja contactes) sortent de la liste principale.
+        $hasArchive = $this->hasColumn('users', 'call_center_archived_at');
+        $showArchives = $hasArchive && $request->input('vue') === 'archives';
+        if ($hasArchive) {
+            $showArchives
+                ? $query->whereNotNull('users.call_center_archived_at')
+                : $query->whereNull('users.call_center_archived_at');
+            $selects[] = 'users.call_center_archived_at as archive_le';
+            if ($showArchives) {
+                $selects[] = 'users.call_center_archived_at as date_archivage';
+            }
+        }
+
         if ($hasCallFollowUp && $request->filled('call_center_deja_appele')) {
             $query->where('users.call_center_deja_appele', $request->boolean('call_center_deja_appele'));
+        }
+
+        // CCA-03 : filtres sur les donnees enregistrees par l'usager et sur son forfait en cours.
+        $dataSources = $this->userDataSources();
+        foreach ($dataSources as $name => $source) {
+            $value = (string) $request->input($name);
+            if ($value === '1' || $value === '0') {
+                $exists = fn ($q) => $q->from($source['table'])->whereColumn("{$source['table']}.user_id", 'users.id');
+                $value === '1' ? $query->whereExists($exists) : $query->whereNotExists($exists);
+            }
+        }
+
+        $hasForfaits = $this->tableExists('abonnement_usagers') && $this->tableExists('forfait_usagers');
+        if ($hasForfaits && $request->filled('forfait')) {
+            $forfait = (string) $request->input('forfait');
+            $current = fn ($q) => $this->currentSubscriptionsOf($q)
+                ->when($forfait !== 'aucun', fn ($sub) => $sub->where('ab.forfait_id', (int) $forfait));
+            $forfait === 'aucun' ? $query->whereNotExists($current) : $query->whereExists($current);
+        }
+
+        if ($hasForfaits) {
+            // Plusieurs forfaits peuvent etre en cours (FREEMIUM + forfait paye) : on affiche le plus eleve.
+            $query->selectSub(
+                $this->currentSubscriptionsOf(DB::query())
+                    ->join('forfait_usagers as fu', 'fu.id', '=', 'ab.forfait_id')
+                    ->orderByDesc('fu.prix')
+                    ->orderByDesc('ab.date_fin')
+                    ->limit(1)
+                    ->selectRaw("CONCAT(fu.libelle, ' · jusqu’au ', DATE_FORMAT(ab.date_fin, '%d/%m/%Y'))"),
+                'forfait'
+            );
+        }
+
+        if ($dataSources !== []) {
+            $counts = array_map(
+                fn ($source) => "CONCAT((SELECT COUNT(*) FROM {$source['table']} WHERE {$source['table']}.user_id = users.id), ' {$source['short']}')",
+                $dataSources
+            );
+            $selects[] = DB::raw("CONCAT_WS(' · ', " . implode(', ', $counts) . ') as donnees');
         }
 
         $columns = [
@@ -124,20 +176,30 @@ class CallCenterSpaceController extends Controller
             'statut' => 'Statut',
         ];
 
+        if ($hasForfaits) {
+            $columns['forfait'] = 'Forfait';
+        }
+        if ($dataSources !== []) {
+            $columns['donnees'] = 'Données';
+        }
+
         if ($hasCallFollowUp) {
             $columns['suivi_appel'] = 'Suivi appel';
         }
 
         $columns += [
             'date_creation' => 'Date de création',
-            'actions' => 'Actions',
         ];
+        if ($showArchives) {
+            $columns['date_archivage'] = 'Archivé le';
+        }
+        $columns['actions'] = 'Actions';
 
-        return $this->renderList(
+        $response = $this->renderList(
             $request,
-            'Usagers',
+            $showArchives ? 'Usagers archivés' : 'Usagers',
             'call-center-users',
-            $query->select($selects),
+            $query->addSelect($selects),
             $columns,
             array_filter([
                 [
@@ -158,8 +220,61 @@ class CallCenterSpaceController extends Controller
                         ['value' => '0', 'label' => 'Non appelé'],
                     ],
                 ] : null,
+                ...array_map(fn ($name, $source) => [
+                    'name' => $name,
+                    'label' => $source['label'],
+                    'type' => 'select',
+                    'value' => $request->input($name, ''),
+                    'options' => [
+                        ['value' => '1', 'label' => 'Oui'],
+                        ['value' => '0', 'label' => 'Non'],
+                    ],
+                ], array_keys($dataSources), $dataSources),
+                $hasForfaits ? [
+                    'name' => 'forfait',
+                    'label' => 'Forfait en cours',
+                    'type' => 'select',
+                    'value' => $request->input('forfait', ''),
+                    'options' => array_merge(
+                        $this->tableOptions('forfait_usagers', 'id', 'libelle'),
+                        [['value' => 'aucun', 'label' => 'Aucun forfait en cours']]
+                    ),
+                ] : null,
             ])
         );
+
+        if (! $hasArchive) {
+            return $response;
+        }
+
+        $archivedCount = $this->cachedCount(DB::table('users')->whereNotNull('users.call_center_archived_at'));
+
+        return $response->with([
+            'listTabs' => [
+                ['label' => 'À traiter', 'url' => route('call-center.users'), 'active' => ! $showArchives],
+                ['label' => 'Archivés (' . number_format($archivedCount, 0, ',', ' ') . ')', 'url' => route('call-center.users', ['vue' => 'archives']), 'active' => $showArchives],
+            ],
+            'persistQuery' => $showArchives ? ['vue' => 'archives'] : [],
+        ]);
+    }
+
+    /** Donnees qu'un usager peut avoir enregistrees : filtres Oui / Non et colonne "Données". */
+    private function userDataSources(): array
+    {
+        return array_filter([
+            'avec_vehicule' => ['table' => 'vehicules', 'label' => 'Véhicule enregistré', 'short' => 'véh.'],
+            'avec_alerte' => ['table' => 'alerts', 'label' => 'Alerte enregistrée', 'short' => 'alerte(s)'],
+            'avec_document' => ['table' => 'autodocs', 'label' => 'Document enregistré', 'short' => 'doc(s)'],
+        ], fn ($source) => $this->hasColumn($source['table'], 'user_id'));
+    }
+
+    /** Abonnements en cours de l'usager de la ligne : actifs et non expires. */
+    private function currentSubscriptionsOf($query)
+    {
+        return $query->from('abonnement_usagers as ab')
+            ->whereColumn('ab.user_id', 'users.id')
+            ->where('ab.statut', 1)
+            ->where('ab.date_fin', '>=', now()->toDateString());
     }
 
     public function updateUserCallFollowUp(Request $request, int $user)
@@ -1092,12 +1207,10 @@ class CallCenterSpaceController extends Controller
             ->leftJoin('marques', 'marques.id', '=', 'annonces.marque_id')
             ->leftJoin('type_de_pieces', 'type_de_pieces.id', '=', 'annonces.type_de_piece_id');
 
-        $this->applySearch($query, $request->string('search')->toString(), [
-            'users.nom',
-            'users.prenoms',
+        $this->applySearch($query, $request->string('search')->toString(), $this->annonceSearchColumns([
             'marques.libelle',
             'type_de_pieces.libelle',
-        ]);
+        ]), true);
         $this->applyStatusFilter($query, 'annonces', $request->input('statut'));
 
         if ($request->filled('marque_id')) {
@@ -1113,6 +1226,7 @@ class CallCenterSpaceController extends Controller
             $query->select([
                 ...array_map(fn ($column) => "annonces.{$column} as e_{$column}", $editColumns),
                 'annonces.id as row_id',
+                'annonces.libelle as annonce',
                 DB::raw("TRIM(CONCAT(COALESCE(users.prenoms, ''), ' ', COALESCE(users.nom, ''))) as utilisateur"),
                 'marques.libelle as marque',
                 'type_de_pieces.libelle as type_piece',
@@ -1120,6 +1234,7 @@ class CallCenterSpaceController extends Controller
                 'annonces.created_at as date_creation',
             ]),
             [
+                'annonce' => 'Annonce',
                 'utilisateur' => 'Utilisateur',
                 'marque' => 'Marque',
                 'type_piece' => 'Type de pièce',
@@ -1132,7 +1247,7 @@ class CallCenterSpaceController extends Controller
                     'name' => 'search',
                     'label' => 'Recherche',
                     'type' => 'text',
-                    'placeholder' => 'Utilisateur, marque, type de pièce',
+                    'placeholder' => 'Annonce, modèle, mobile, utilisateur, marque, pièce',
                     'value' => $request->input('search', ''),
                 ],
                 [
@@ -1186,9 +1301,12 @@ class CallCenterSpaceController extends Controller
         $searchColumns = [
             'users.nom',
             'users.prenoms',
+            'users.mobile',
             'concessionnaires.name',
             'marques.libelle',
             'annonce_concessionnaires.modele',
+            'type_de_demandes.libelle',
+            'type_de_vehicules.libelle',
         ];
 
         if ($this->hasColumn('annonce_concessionnaires', 'type_de_piece_id')) {
@@ -1200,7 +1318,7 @@ class CallCenterSpaceController extends Controller
 
         $columns['gestion'] = 'Gérer';
 
-        $this->applySearch($query, $request->string('search')->toString(), $searchColumns);
+        $this->applySearch($query, $request->string('search')->toString(), $searchColumns, true);
         $this->applyStatusFilter($query, 'annonce_concessionnaires', $request->input('statut'));
 
         if ($request->filled('marque_id')) {
@@ -1227,7 +1345,7 @@ class CallCenterSpaceController extends Controller
                     'name' => 'search',
                     'label' => 'Recherche',
                     'type' => 'text',
-                    'placeholder' => 'Utilisateur, concessionnaire, modèle',
+                    'placeholder' => 'Utilisateur, concessionnaire, marque, modèle, type',
                     'value' => $request->input('search', ''),
                 ],
                 [
@@ -1260,12 +1378,10 @@ class CallCenterSpaceController extends Controller
             ->leftJoin('etablissements', 'etablissements.id', '=', 'annonce_etablissements.etablissement_id')
             ->leftJoin('marques', 'marques.id', '=', 'annonces.marque_id');
 
-        $this->applySearch($query, $request->string('search')->toString(), [
-            'users.nom',
-            'users.prenoms',
+        $this->applySearch($query, $request->string('search')->toString(), $this->annonceSearchColumns([
             'etablissements.name',
             'marques.libelle',
-        ]);
+        ]), true);
 
         if ($request->filled('etablissement_id')) {
             $query->where('annonce_etablissements.etablissement_id', $request->input('etablissement_id'));
@@ -1282,6 +1398,7 @@ class CallCenterSpaceController extends Controller
             $query->select([
                 'annonce_etablissements.id as row_id',
                 'annonce_etablissements.annonce_id',
+                'annonces.libelle as annonce',
                 DB::raw("TRIM(CONCAT(COALESCE(users.prenoms, ''), ' ', COALESCE(users.nom, ''))) as utilisateur"),
                 'marques.libelle as marque',
                 'etablissements.name as etablissement',
@@ -1289,6 +1406,7 @@ class CallCenterSpaceController extends Controller
                 'annonce_etablissements.created_at as date_creation',
             ]),
             [
+                'annonce' => 'Annonce',
                 'utilisateur' => 'Utilisateur',
                 'marque' => 'Marque',
                 'etablissement' => 'Établissement',
@@ -1301,7 +1419,7 @@ class CallCenterSpaceController extends Controller
                     'name' => 'search',
                     'label' => 'Recherche',
                     'type' => 'text',
-                    'placeholder' => 'Utilisateur, établissement, marque',
+                    'placeholder' => 'Annonce, modèle, utilisateur, établissement, marque',
                     'value' => $request->input('search', ''),
                 ],
                 [
@@ -1443,10 +1561,11 @@ class CallCenterSpaceController extends Controller
             $columns['categorie'] = 'Catégorie';
         }
 
-        if ($this->tableExists('type_etablissements') && $this->hasColumn('etablissements', 'type_etablissement_id')) {
+        $hasActivite = $this->tableExists('type_etablissements') && $this->hasColumn('etablissements', 'type_etablissement_id');
+        if ($hasActivite) {
             $query->leftJoin('type_etablissements', 'type_etablissements.id', '=', 'etablissements.type_etablissement_id');
             $selects[] = 'type_etablissements.libelle as type_etablissement';
-            $columns['type_etablissement'] = 'Type d’établissement';
+            $columns['type_etablissement'] = 'Type d’activité';
         }
 
         if ($this->tableExists('villes') && $this->hasColumn('etablissements', 'ville_id')) {
@@ -1470,6 +1589,9 @@ class CallCenterSpaceController extends Controller
             'professionnels.nom',
             'professionnels.prenoms',
         ];
+        if ($hasActivite) {
+            $searchColumns[] = 'type_etablissements.libelle';
+        }
         if ($this->tableExists('villes') && $this->hasColumn('etablissements', 'ville_id')) {
             if ($villeLabel) {
                 $searchColumns[] = 'villes.' . $villeLabel;
@@ -1485,6 +1607,10 @@ class CallCenterSpaceController extends Controller
 
         if ($request->filled('professionnel_id')) {
             $query->where('etablissements.professionnel_id', $request->input('professionnel_id'));
+        }
+
+        if ($hasActivite && $request->filled('type_etablissement_id')) {
+            $query->where('etablissements.type_etablissement_id', $request->input('type_etablissement_id'));
         }
 
         if ($request->filled('ville_id') && $this->hasColumn('etablissements', 'ville_id')) {
@@ -1513,9 +1639,16 @@ class CallCenterSpaceController extends Controller
                     'name' => 'search',
                     'label' => 'Recherche',
                     'type' => 'text',
-                    'placeholder' => 'Nom, email, mobile, adresse, professionnel',
+                    'placeholder' => 'Nom, activité, email, mobile, adresse, professionnel',
                     'value' => $request->input('search', ''),
                 ],
+                $hasActivite ? [
+                    'name' => 'type_etablissement_id',
+                    'label' => 'Type d’activité',
+                    'type' => 'select',
+                    'value' => $request->input('type_etablissement_id', ''),
+                    'options' => $this->tableOptions('type_etablissements', 'id', 'libelle'),
+                ] : null,
                 [
                     'name' => 'professionnel_id',
                     'label' => 'Professionnel',
@@ -1824,40 +1957,130 @@ class CallCenterSpaceController extends Controller
         );
     }
 
+    /**
+     * Usagers ayant ajoute au moins un document automobile, avec leurs fichiers.
+     * Le filtre "type de document" restreint a la fois les usagers listes et les fichiers affiches.
+     */
     public function autodocs(Request $request)
     {
-        $query = DB::table('type_docautos');
+        $userColumn = $this->resolveExistingColumn('autodocs', ['user_id', 'usager_id']);
 
-        $this->applySearch($query, $request->string('search')->toString(), [
-            'type_docautos.libelle',
-        ]);
+        if ($userColumn === null) {
+            return $this->renderList(
+                $request,
+                'Autodocs',
+                'call-center-autodocs',
+                DB::table('users')->whereRaw('1 = 0')->selectRaw("'Aucun document automobile disponible' as information"),
+                ['information' => 'Information'],
+                []
+            );
+        }
 
-        return $this->renderList(
+        $hasTypes = $this->hasColumn('autodocs', 'type_docauto_id') && $this->tableExists('type_docautos');
+        $typeId = $hasTypes && $request->filled('type_docauto_id') ? (int) $request->input('type_docauto_id') : null;
+
+        // Sous-requetes correlees sur les documents de l'usager (et du type choisi).
+        $docsOf = function (string $alias) use ($userColumn, $typeId) {
+            return DB::table("autodocs as {$alias}")
+                ->whereColumn("{$alias}.{$userColumn}", 'users.id')
+                ->when($typeId !== null, fn ($q) => $q->where("{$alias}.type_docauto_id", $typeId));
+        };
+
+        $query = DB::table('users')->whereExists($docsOf('ad'));
+
+        $selects = ['users.id as row_id'];
+        $selects[] = DB::raw("TRIM(CONCAT(COALESCE(users.nom, ''), ' ', COALESCE(users.prenoms, ''))) as utilisateur");
+        $this->pushSelect($selects, 'users.mobile', 'mobile');
+        $this->pushSelect($selects, 'users.indicatif', 'indicatif');
+        $this->pushSelect($selects, 'users.is_whatsapp', 'is_whatsapp');
+        $query->select($selects)
+            ->selectSub($docsOf('c')->selectRaw('COUNT(*)'), 'nb_documents')
+            ->when($hasTypes, fn ($q) => $q->selectSub(
+                $docsOf('t')->join('type_docautos as td', 'td.id', '=', 't.type_docauto_id')
+                    ->selectRaw("GROUP_CONCAT(DISTINCT td.libelle ORDER BY td.libelle SEPARATOR ', ')"),
+                'types_documents'
+            ))
+            ->when($this->hasColumn('autodocs', 'created_at'), fn ($q) => $q->selectSub($docsOf('d')->selectRaw('MAX(d.created_at)'), 'date_dernier_document'))
+            ->selectRaw("CONCAT('<a class=\"btn btn-sm btn-outline-primary\" href=\"', ?, '/', users.id, '/autodocs\">Voir le détail</a>') as actions", [route('call-center.users')]);
+
+        $searchColumns = [];
+        foreach (['users.nom', 'users.prenoms', 'users.mobile'] as $column) {
+            $this->pushSearchColumn($searchColumns, $column);
+        }
+        $this->applySearch($query, $request->string('search')->toString(), $searchColumns);
+
+        $response = $this->renderList(
             $request,
             'Autodocs',
             'call-center-autodocs',
-            $query->select([
-                'type_docautos.libelle',
-                'type_docautos.image',
-                'type_docautos.created_at as date_creation',
-                'type_docautos.updated_at as date_mise_a_jour',
-            ]),
+            $query,
             [
-                'libelle' => 'Libellé',
-                'image' => 'Image',
-                'date_creation' => 'Date de création',
-                'date_mise_a_jour' => 'Date de mise à jour',
+                'utilisateur' => 'Usager',
+                'mobile' => 'Mobile',
+                'nb_documents' => 'Documents',
+                'types_documents' => 'Types',
+                'documents' => 'Fichiers',
+                'date_dernier_document' => 'Dernier ajout',
+                'actions' => 'Actions',
             ],
-            [
+            array_values(array_filter([
                 [
                     'name' => 'search',
                     'label' => 'Recherche',
                     'type' => 'text',
-                    'placeholder' => 'Libellé',
+                    'placeholder' => 'Nom, prénoms, mobile',
                     'value' => $request->input('search', ''),
                 ],
-            ]
+                $hasTypes ? [
+                    'name' => 'type_docauto_id',
+                    'label' => 'Type de document',
+                    'type' => 'select',
+                    'value' => $request->input('type_docauto_id', ''),
+                    'options' => $this->tableOptions('type_docautos', 'id', 'libelle'),
+                ] : null,
+            ])),
+            null,
+            fn (Builder $q) => $q->orderByDesc($this->hasColumn('autodocs', 'created_at') ? 'date_dernier_document' : 'users.id')
         );
+
+        $this->attachAutodocFiles($response->getData()['items']->getCollection(), $userColumn, $typeId, $hasTypes);
+
+        return $response;
+    }
+
+    /** Fichiers des documents des usagers de la page, en une requete, avec URL signee Wasabi. */
+    private function attachAutodocFiles($rows, string $userColumn, ?int $typeId, bool $hasTypes): void
+    {
+        $userIds = $rows->pluck('row_id')->filter()->all();
+        if ($userIds === [] || ! $this->hasColumn('autodocs', 'images')) {
+            return;
+        }
+
+        $documents = DB::table('autodocs')
+            ->when($hasTypes, fn ($q) => $q->leftJoin('type_docautos', 'type_docautos.id', '=', 'autodocs.type_docauto_id'))
+            ->whereIn("autodocs.{$userColumn}", $userIds)
+            ->when($typeId !== null, fn ($q) => $q->where('autodocs.type_docauto_id', $typeId))
+            ->orderByDesc('autodocs.id')
+            ->get(array_filter([
+                "autodocs.{$userColumn} as user_id",
+                'autodocs.images',
+                $hasTypes ? 'type_docautos.libelle as type_document' : null,
+            ]))
+            ->groupBy('user_id');
+
+        $rows->each(function ($row) use ($documents) {
+            $files = [];
+            foreach ($documents->get($row->row_id, collect()) as $document) {
+                foreach ($this->extractPhotos($document->images ?? null) as $path) {
+                    $files[] = [
+                        'url' => $this->mediaUrl($path) ?? $path,
+                        'is_image' => $this->isImagePath($path),
+                        'type' => $document->type_document ?? 'Document',
+                    ];
+                }
+            }
+            $row->documents = $files;
+        });
     }
 
     public function filterOptions(Request $request, string $token)
@@ -1929,6 +2152,7 @@ class CallCenterSpaceController extends Controller
                 $columns,
                 fn ($label, $key) => $key === 'suivi_appel'
                     || $key === 'gestion'
+                    || $key === 'documents'
                     || ($key === 'actions' && $hasCallActions)
                     || property_exists($firstItem, $key),
                 ARRAY_FILTER_USE_BOTH
@@ -1953,7 +2177,7 @@ class CallCenterSpaceController extends Controller
             'columns' => $columns,
             'items' => $items,
             'filters' => $filters,
-            'hasActiveFilters' => collect($request->except(['page', 'per_page']))->filter(fn ($value) => $value !== null && $value !== '')->isNotEmpty(),
+            'hasActiveFilters' => collect($request->except(['page', 'per_page', 'vue']))->filter(fn ($value) => $value !== null && $value !== '')->isNotEmpty(),
             'perPage' => $perPage,
             'perPageOptions' => self::PER_PAGE_OPTIONS,
         ]);
@@ -1998,9 +2222,19 @@ class CallCenterSpaceController extends Controller
         return $response;
     }
 
-    private function applySearch(Builder $query, string $search, array $columns): void
+    private function applySearch(Builder $query, string $search, array $columns, bool $byWord = false): void
     {
         if ($search === '' || empty($columns)) {
+            return;
+        }
+
+        // Recherche mot par mot : chaque mot doit se trouver dans au moins une colonne
+        // ("jante peugeot" trouve le libelle "Jante" de marque "peugeot").
+        if ($byWord) {
+            foreach (array_slice(preg_split('/\s+/', trim($search)), 0, 6) as $word) {
+                $this->applySearch($query, $word, $columns);
+            }
+
             return;
         }
 
@@ -2013,6 +2247,17 @@ class CallCenterSpaceController extends Controller
                 }
             }
         });
+    }
+
+    /** Colonnes de recherche communes aux listes d'annonces : l'annonce elle-meme et son auteur. */
+    private function annonceSearchColumns(array $extra): array
+    {
+        $columns = [];
+        foreach (['annonces.libelle', 'annonces.description', 'annonces.modele', 'annonces.mobile', 'users.nom', 'users.prenoms', 'users.mobile'] as $column) {
+            $this->pushSearchColumn($columns, $column);
+        }
+
+        return array_merge($columns, $extra);
     }
 
     private function applyStatusFilter(Builder $query, string $table, mixed $status): void

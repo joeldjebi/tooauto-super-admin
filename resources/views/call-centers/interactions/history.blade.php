@@ -80,6 +80,9 @@
                                 <td data-label="Rappel">
                                     @if($rappel)
                                         {{ $rappel->format('d/m/Y H:i') }}
+                                        @if(! $interaction->rappel_fait_at && $rappel->isToday())
+                                            @include('call-centers.partials.jour-j')
+                                        @endif
                                         <div style="font-size: 12px;">
                                             @if($interaction->rappel_fait_at)
                                                 <span class="cc-muted">traité</span>

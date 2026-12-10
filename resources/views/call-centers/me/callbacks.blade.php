@@ -4,7 +4,7 @@
     use App\Support\CallCenterOutcomes;
     $sections = [
         'en_retard' => ['title' => 'En retard', 'subtitle' => 'Rappels dont la date est passée : à traiter en priorité.', 'tone' => 'red'],
-        'aujourdhui' => ['title' => "Aujourd'hui", 'subtitle' => 'Rappels prévus pour la journée.', 'tone' => 'orange'],
+        'aujourdhui' => ['title' => "Aujourd'hui · Jour J", 'subtitle' => "Rappels dont l'échéance tombe aujourd'hui.", 'tone' => 'orange'],
         'a_venir' => ['title' => 'À venir', 'subtitle' => 'Rappels programmés les prochains jours.', 'tone' => 'gray'],
     ];
     $totalDue = $groups['en_retard']->count() + $groups['aujourdhui']->count();
@@ -35,6 +35,7 @@
         .cc-cb-note { color: var(--cc-label-2); font-size: 13px; margin-top: 6px; white-space: pre-line; }
         .cc-cb-actions { align-items: center; display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
         .cc-cb-section { margin-bottom: 22px; }
+        .cc-cb-when .cc-jour-j { display: inline-flex; margin-top: 4px; }
         .cc-cb-section h2 { align-items: center; display: flex; font-size: 18px; font-weight: 700; gap: 8px; margin: 0 0 4px; }
         .cc-cb-section p { color: var(--cc-label-3); font-size: 13px; margin: 0 0 12px; }
         @media (max-width: 900px) {
@@ -77,6 +78,9 @@
                             <article class="cc-cb {{ $key === 'en_retard' ? 'is-late' : '' }}">
                                 <div class="cc-cb-when">
                                     {{ $key === 'aujourdhui' ? $rappel->format('H:i') : $rappel->format('d/m H:i') }}
+                                    @if(!empty($row->jour_j))
+                                        @include('call-centers.partials.jour-j')
+                                    @endif
                                     <small>{{ $key === 'en_retard' ? $rappel->locale('fr')->diffForHumans() : $rappel->locale('fr')->isoFormat('dddd D MMMM') }}</small>
                                 </div>
                                 <div style="min-width: 0;">

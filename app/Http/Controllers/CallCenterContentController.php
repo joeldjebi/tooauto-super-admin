@@ -259,6 +259,79 @@ class CallCenterContentController extends Controller
         return $this->done('Article supprimé.');
     }
 
+    /* ------------------------------------------------------------ Usagers (CCA-01) */
+
+    public function archiveUser(int $user): RedirectResponse
+    {
+        if (! CallCenterActionLog::available() || ! SchemaCache::hasColumn('users', 'call_center_archived_at')) {
+            return $this->fail(self::HISTORY_UNAVAILABLE);
+        }
+
+        $row = DB::table('users')->where('id', $user)->first();
+
+        if (! $row) {
+            return $this->fail('Usager introuvable.');
+        }
+
+        if ($row->call_center_archived_at !== null) {
+            return $this->fail('Cet usager est déjà archivé.');
+        }
+
+        if (! $this->wasContacted($row)) {
+            return $this->fail("Un usager ne peut être archivé qu'après avoir été contacté (marqué « Déjà appelé » ou appel enregistré).");
+        }
+
+        $now = now();
+        DB::transaction(function () use ($row, $now) {
+            DB::table('users')->where('id', $row->id)->update([
+                'call_center_archived_at' => $now,
+                'call_center_archived_by' => (int) \Illuminate\Support\Facades\Auth::guard('call_center')->id(),
+            ]);
+            CallCenterActionLog::record('archivage', 'usager', (int) $row->id, $this->userLabel($row), ['call_center_archived_at' => null], ['call_center_archived_at' => $now->toDateTimeString()]);
+        });
+
+        return $this->done('Usager archivé. Il est maintenant dans l’onglet « Archivés ».');
+    }
+
+    public function unarchiveUser(int $user): RedirectResponse
+    {
+        if (! CallCenterActionLog::available() || ! SchemaCache::hasColumn('users', 'call_center_archived_at')) {
+            return $this->fail(self::HISTORY_UNAVAILABLE);
+        }
+
+        $row = DB::table('users')->where('id', $user)->first();
+
+        if (! $row || $row->call_center_archived_at === null) {
+            return $this->fail('Usager introuvable dans les archives.');
+        }
+
+        DB::transaction(function () use ($row) {
+            DB::table('users')->where('id', $row->id)->update(['call_center_archived_at' => null, 'call_center_archived_by' => null]);
+            CallCenterActionLog::record('desarchivage', 'usager', (int) $row->id, $this->userLabel($row), ['call_center_archived_at' => (string) $row->call_center_archived_at], ['call_center_archived_at' => null]);
+        });
+
+        return $this->done('Usager désarchivé : il est de retour dans la liste des usagers.');
+    }
+
+    /** Contacte = marque "Deja appele" ou au moins un appel enregistre dans le journal. */
+    private function wasContacted(object $user): bool
+    {
+        if ((string) ($user->call_center_deja_appele ?? '0') === '1') {
+            return true;
+        }
+
+        return SchemaCache::hasTable('call_center_interactions')
+            && DB::table('call_center_interactions')->where('cible_type', 'users')->where('cible_id', $user->id)->exists();
+    }
+
+    private function userLabel(object $user): string
+    {
+        return trim(($user->nom ?? '') . ' ' . ($user->prenoms ?? ''))
+            ?: trim((string) ($user->name ?? ''))
+            ?: trim((string) ($user->mobile ?? ''))
+            ?: 'Usager #' . $user->id;
+    }
+
     /* ------------------------------------------------------------------ Commun */
 
     /**

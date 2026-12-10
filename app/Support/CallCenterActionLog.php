@@ -24,6 +24,8 @@ class CallCenterActionLog
         'desactivation' => 'Désactivation',
         'affichage' => 'Affichage',
         'masquage' => 'Masquage',
+        'archivage' => 'Archivage',
+        'desarchivage' => 'Désarchivage',
     ];
 
     public const CIBLES = [
@@ -31,6 +33,7 @@ class CallCenterActionLog
         'annonce_concessionnaire' => 'Annonce concessionnaire',
         'annonce_etablissement' => 'Annonce établissement',
         'article' => 'Article',
+        'usager' => 'Usager',
     ];
 
     /** Libelles des champs affiches dans l'historique. */
@@ -48,6 +51,7 @@ class CallCenterActionLog
         'is_whatsapp' => 'WhatsApp',
         'statut' => 'Statut',
         'is_visible' => 'Visible',
+        'call_center_archived_at' => 'Archivé le',
         'usager_id' => 'Usager',
         'user_id' => 'Usager',
         'concessionaire_id' => 'Concessionnaire',
