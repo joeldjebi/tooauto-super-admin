@@ -26,6 +26,7 @@ class CallCenterReportService
         '30j' => '30 derniers jours',
         'mois' => 'Ce mois-ci',
         'mois_precedent' => 'Mois précédent',
+        'annee' => 'Cette année',
         'personnalisee' => 'Personnalisée',
     ];
 
@@ -50,6 +51,7 @@ class CallCenterReportService
             '7j' => [$today->copy()->subDays(6), $today->copy()],
             'mois' => [$today->copy()->startOfMonth(), $today->copy()],
             'mois_precedent' => [$today->copy()->subMonthNoOverflow()->startOfMonth(), $today->copy()->subMonthNoOverflow()->endOfMonth()],
+            'annee' => [$today->copy()->startOfYear(), $today->copy()],
             'personnalisee' => [
                 Carbon::parse($request->input('du', $today->copy()->subDays(29)->toDateString())),
                 Carbon::parse($request->input('au', $today->toDateString())),

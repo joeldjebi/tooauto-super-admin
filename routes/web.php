@@ -22,6 +22,7 @@ use App\Http\Controllers\CallCenterProfileController;
 use App\Http\Controllers\CallCenterReportController;
 use App\Http\Controllers\CallCenterContentController;
 use App\Http\Controllers\CallCenterHistoryController;
+use App\Http\Controllers\CallCenterStatsController;
 use App\Http\Controllers\CallCenterSpaceController;
 use App\Http\Controllers\NotificationCampaignController;
 use App\Http\Controllers\ReductionCardController;
@@ -429,6 +430,7 @@ Route::prefix('call-center')->middleware(['compact.html', 'call-center.fr'])->gr
         Route::get('/alertes', [CallCenterSpaceController::class, 'alerts'])->name('call-center.alertes');
         Route::get('/appels', [CallCenterInteractionController::class, 'index'])->name('call-center.interactions.index');
         Route::get('/historique-modifications', [CallCenterHistoryController::class, 'index'])->name('call-center.historique');
+        Route::get('/statistiques', [CallCenterStatsController::class, 'index'])->name('call-center.statistiques');
         Route::get('/profil', [CallCenterProfileController::class, 'edit'])->name('call-center.profil');
         Route::put('/profil', [CallCenterProfileController::class, 'update'])->name('call-center.profil.update');
         Route::put('/profil/mot-de-passe', [CallCenterProfileController::class, 'updatePassword'])->name('call-center.profil.password');
